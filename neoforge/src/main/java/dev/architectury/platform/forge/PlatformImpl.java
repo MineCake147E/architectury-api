@@ -20,6 +20,7 @@
 package dev.architectury.platform.forge;
 
 import dev.architectury.platform.Mod;
+import dev.architectury.registry.registries.forge.RegistrarManagerImpl;
 import dev.architectury.utils.Env;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
@@ -31,6 +32,8 @@ import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforgespi.language.IModFileInfo;
 import net.neoforged.neoforgespi.language.IModInfo;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -42,6 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public class PlatformImpl {
+    private static final Logger LOGGER = LogManager.getLogger(PlatformImpl.class);
     private static final Map<String, Mod> mods = new ConcurrentHashMap<>();
     
     public static Path getGameFolder() {
@@ -69,7 +73,7 @@ public class PlatformImpl {
     }
     
     public static Mod getMod(String id) {
-        return mods.computeIfAbsent(id, ModImpl::new);
+        return mods.computeIfAbsent(id, PlatformImpl::CreateModOrReturnNull);
     }
     
     public static Collection<Mod> getMods() {
@@ -87,12 +91,30 @@ public class PlatformImpl {
         return !FMLLoader.isProduction();
     }
     
+    private static @Nullable Mod CreateModOrReturnNull(String id) {
+        var modContainerById = ModList.get().getModContainerById(id);
+        if (modContainerById.isEmpty()){
+            LOGGER.warn("Mod container for {} has not been found! This happens when other mod fails loading!", id);
+            return null;
+        }
+        return new ModImpl(id, modContainerById.orElseThrow());
+    }
+    
     private static class ModImpl implements Mod {
         private final ModContainer container;
         private final IModInfo info;
         
         public ModImpl(String id) {
-            this.container = ModList.get().getModContainerById(id).orElseThrow();
+            var modContainerById = ModList.get().getModContainerById(id);
+            this.container = modContainerById.orElseThrow(() -> new NoSuchElementException("Mod container for " + id + " has not been found!"));
+            this.info = ModList.get().getMods().stream()
+                    .filter(modInfo -> Objects.equals(modInfo.getModId(), id))
+                    .findAny()
+                    .orElseThrow();
+        }
+        
+        public ModImpl(String id, ModContainer container) {
+            this.container = container;
             this.info = ModList.get().getMods().stream()
                     .filter(modInfo -> Objects.equals(modInfo.getModId(), id))
                     .findAny()
